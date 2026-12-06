@@ -108,7 +108,7 @@ func checkStorage(dtype core.DType, mode parallel.TrainMode) error {
 }
 
 // The combine order is the WMN1 wire enum order.
-var bpCombines = [...]parallel.CombineMode{
+var parallelCombines = [...]parallel.CombineMode{
 	parallel.CombineConcat, parallel.CombineAdd, parallel.CombineAvg, parallel.CombineFilter,
 	parallel.CombineMax, parallel.CombineSparseK, parallel.CombineDisagree,
 }
@@ -125,8 +125,8 @@ func checkParallelStorage(dtype core.DType, code int, combine parallel.CombineMo
 	cfg := parallel.Config{Dim: dim, OutFeat: dim, Branches: branches, Combine: combine,
 		SeqLen: seq, SparseK: 2, DisagreeBeta: 0.375}
 	inputShape, targetShape := []int{batch, seq, dim}, []int{batch, seq, cfg.OutDim()}
-	if mode == parallel.ModeStepBP {
-		// The Go Dense tail consumes rank-2 [rows, features] tensors.
+	if mode == parallel.ModeStepBP || mode == parallel.ModeTween {
+		// Go's Dense tail (StepBP) and direct branch updates (Tween) take rank 2.
 		cfg.SeqLen = 0
 		inputShape, targetShape = []int{batch * seq, dim}, []int{batch * seq, cfg.OutDim()}
 	}
@@ -286,8 +286,8 @@ func main() {
 		if clean {
 			fmt.Printf("%s: exact native stores across all %d dtypes\n", mode, len(core.AllDTypes))
 		}
-		if mode == parallel.ModeNormalBP || mode == parallel.ModeStepBP {
-			for code, combine := range bpCombines {
+		if mode == parallel.ModeNormalBP || mode == parallel.ModeStepBP || mode == parallel.ModeTween {
+			for code, combine := range parallelCombines {
 				clean := true
 				for _, dtype := range core.AllDTypes {
 					if err := checkParallelStorage(dtype, code, combine, mode); err != nil {

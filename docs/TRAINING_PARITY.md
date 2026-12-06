@@ -4,7 +4,7 @@
 
 Go defines **29 training modes** (IDs 1–29), plus `Inherit` and four controls.
 The tracker uses **34 FormatNone storage dtypes** and **23 layer types**.
-NormalBP and StepBP are signed off for this layer/dtype baseline. Graph
+NormalBP, StepBP, and Tween are signed off for this layer/dtype baseline. Graph
 permutations and unsupported layer variants are outside that sign-off.
 
 A layer counts as swept once a Go fixture has passed at every applicable
@@ -20,7 +20,7 @@ result. `—` means no additional dtype sweep is complete.
 |---:|---|---:|---|
 | 1 | **NormalBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
 | 2 | **StepBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
-| 3 | Tween | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` |
+| 3 | **Tween — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
 | 4 | TweenChain | 1/23 | — |
 | 5 | StepTween | 1/23 | — |
 | 6 | StepTweenChain | 1/23 | — |
@@ -78,6 +78,7 @@ Concat, Filter, Max, SparseK, and Disagree.
 |---|---|---|
 | **NormalBP — Done** (same-type branches) | 7/7 | **7/7** (gradients, replay, and native checkpoints) |
 | **StepBP — Done** (two-hop Line) | 7/7 | **7/7** (Go comparison and native checkpoints) |
+| **Tween — Done** (local credit) | 7/7 | **7/7** (Go comparison and native checkpoints) |
 | StepTweenSplit modes 25–29, two-tick fixture | 1/7 (Filter) per mode | 0/7 |
 
 Modes 25–29 have only a Float32 Filter check (`1/34` dtypes). Mode 27's
@@ -105,8 +106,9 @@ GPU; the **test runner** needs Go to run the reference.
 WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBPEdges$'
 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBP$/^ConvT$/NormalBP_leaf'
 ./scripts/test-training-matrix.sh line -v -run '^TestGoVCudaStepBPTrain$'
+./scripts/test-training-matrix.sh local -v -run '^TestGoVCudaTweenTrain$'
 WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh line -v
-./scripts/test-native-storage.sh '^(NormalBP|StepBP)$'
+./scripts/test-native-storage.sh '^(NormalBP|StepBP|Tween)$'
 ```
 
 The groups are `normalbp`, `local` (Tween, proxy, and heterogeneous Parallel),
@@ -131,10 +133,10 @@ There are two different checks:
 `test-native-storage.sh` is a separate Linux test for the shared library. It
 compares the model-session checkpoint bytes against Go after each of three
 training calls, using a two-layer Dense Stack and all 34 storage dtypes.
-NormalBP also sweeps the seven Parallel combines in a Parallel-root fixture.
+NormalBP and Tween also sweep the seven combines in Parallel-root fixtures.
 StepBP sweeps them in a two-hop Line (Parallel then Dense), including the
-first call before the first sample completes the line. Both check raw
-branch and Filter gate stores at every dtype; StepBP also checks the tail.
+first call before the first sample completes the line. All three compare
+raw branch and Filter gate stores at every dtype; StepBP also checks the tail.
 An optional mode regex can select other subsets, for example
 `./scripts/test-native-storage.sh '^(TweenSplit|StepTweenSplit)$'`.
 
@@ -149,6 +151,12 @@ An optional mode regex can select other subsets, for example
 - Fresh-process replay passed for selected StepBP fixtures, including
   Float32 multi-hop cases for all seven combines, both KMeans output modes,
   and Filter with stateful Metacognition branches.
+- All 130 `w2a` Tween fixtures passed, covering projected local updates at
+  `lr × 0.5` in leaf and volume cases, both KMeans output modes, and all
+  seven Parallel combines. Selected multi-hop and volume cases passed
+  fresh-process replay. The native Parallel-root regression matched Go's
+  checkpoint bytes for every combine and all 34 dtypes after each of
+  three calls.
 - The two-layer Dense fixture matched Go checkpoint bytes for all 34 dtypes
   under all 27 non-Mesh mode settings. The modifier settings here are tested
   at the Stack root, not with every possible branch configuration.
