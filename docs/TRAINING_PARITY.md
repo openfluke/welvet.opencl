@@ -44,12 +44,22 @@ optional mode regex narrows the run, for example
 - The `w2a` single-cell Dense clock fixtures passed for all 34 dtypes across
   the seven Mesh modes. These fixtures compare decoded weights and use the
   harness's own replay and Go comparisons.
+- The `w2a` one-hop Dense fixtures passed for all 34 dtypes in StepBP,
+  StepTween, StepTweenAlt, StepTweenChain, and StepTweenSplit. Dense MeshBP
+  also passed all 34 dtypes in the `2×1×1` volume and `2×2×2` clock fixtures.
 - NormalBP dtype sweeps passed for RNN, LSTM, Mamba, Sequential, Residual,
   Metacognition, Stack, Parallel, RMSNorm, Embedding, and self-attention MHA.
   The scope is the layer and topology fixtures provided by `w2a`.
+- LayerNorm, SwiGLU, and Softmax passed the NormalBP leaf and volume sweeps
+  across all 34 fixture dtype settings. LayerNorm and SwiGLU passed the
+  exact-bit tensor checks; the Softmax spectrum passed its declared
+  tolerance, with some variants below exact-bit agreement.
+- CNN1–3, ConvT1–3, and KMeans passed the NormalBP leaf and volume sweeps,
+  including the provided all-34-dtype fixtures. GDN passed its Float32
+  leaf and volume cases at the harness's declared tolerances.
 - ConvT1, ConvT2, and ConvT3 NormalBP leaf fixtures matched Go bit-for-bit
   for input gradients, weight gradients, and decoded updated weights across
-  all 34 dtypes. This sweep does not cover volume or other training modes.
+  all 34 dtypes in a separate rerun after the derivative rounding fix.
 - Selected multi-hop TweenSplit and StepTweenSplit, Step proxy, MeshBP,
   Shadow, and CamSync fixtures passed Go comparison and byte-for-byte replay.
 
