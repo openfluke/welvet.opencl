@@ -54,6 +54,8 @@ OpenCL is not yet a drop-in replacement for `welvet.cuda` or `welvet.metal`. The
 
 ### Training and numerical parity
 
+The [training mode coverage table](docs/TRAINING_PARITY.md#training-mode-coverage) tracks dtype sweeps by layer for all 29 Go training modes. NormalBP is the only mode with representative coverage of all 23 tracked layers. [Parallel configurations](docs/TRAINING_PARITY.md#parallel-configurations) are tracked separately.
+
 - **Finish the Go training matrix.** Verify every supported layer and FormatNone dtype across NormalBP, the local Tween and proxy families, Step lines, Mesh grids, and mixed cameral branches. Cover leaf and volume paths, multi-step updates, nested and heterogeneous composition, sparse and remote-linked grids, Freeze/Shadow/Adversarial/Memory branch controls, and CamSync. Compare native checkpoint bytes where possible; the existing `w2a` wire mostly compares decoded Float32 weights.
 - **Verify determinism separately from Go agreement.** Run byte-for-byte replay across the wider matrix, document reduction order and comparison tolerances per path, and repeat on more GPUs and drivers. A passing tolerance-based Go fixture is not a bit-exact result, and replay on one driver does not prove cross-driver determinism. See [training parity and test commands](docs/TRAINING_PARITY.md).
 - **Close precision and storage gaps.** Validate the FP32 arithmetic path beyond smoke and selected GDN cases. Float64 weight updates currently error without GPU FP64. Packed `quant.Format` layouts, packed MatVec/MatVecT kernels, and packed training writeback are not implemented. The current ABI uses Float32 activations; the 34 dtypes refer to **weight storage**.

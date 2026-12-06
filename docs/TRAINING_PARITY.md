@@ -1,5 +1,91 @@
 # Training parity against Go
 
+## Training mode coverage
+
+Go defines **29 training modes** (IDs 1–29), plus `Inherit` and four controls.
+The tracker uses **34 FormatNone storage dtypes** and **23 layer types**.
+NormalBP has a dtype sweep on all 23; that does not mean every layer variant
+or graph configuration has passed.
+
+A layer counts as swept once a Go fixture has passed at every applicable
+dtype: normally `34/34`, `1/1` for Float32-only GDN, and a weightless fixture
+for Softmax. These are fixture results on the GTX 1650 SUPER with GPU FP64,
+not universal bit-exactness or coverage of all permutations.
+
+**Shared baseline:** all 29 modes have a `34/34` sweep on the same layer type
+(Dense). The table shows what has been verified **beyond** that common
+result. `—` means no additional completed sweep or partial check is counted.
+
+| Go ID | Training mode | Layers with dtype sweep | Additional dtype sweeps | Partial dtype checks |
+|---:|---|---:|---|---|
+| 1 | NormalBP | **23/23** | Every other tracked layer: `34/34` where applicable, GDN `1/1`, Softmax weightless | — |
+| 2 | StepBP | 1/23 | — | — |
+| 3 | Tween | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` | — |
+| 4 | TweenChain | 1/23 | — | — |
+| 5 | StepTween | 1/23 | — | — |
+| 6 | StepTweenChain | 1/23 | — | — |
+| 7 | MeshBP | 1/23 | — | — |
+| 8 | MeshTween | 1/23 | — | — |
+| 9 | MeshTweenChain | 1/23 | — | — |
+| 10 | TweenSplit | 1/23 | — | — |
+| 11 | StepTweenSplit | 1/23 | — | — |
+| 12 | TweenAlt | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` | — |
+| 13 | StepTweenAlt | 1/23 | — | — |
+| 14 | TweenSplitHeadProxy | 1/23 | — | — |
+| 15 | TweenSplitLinear | 1/23 | — | — |
+| 16 | TweenSplitFastProxy | 1/23 | — | — |
+| 17 | TweenSplitLinearCache | 1/23 | — | — |
+| 18 | TweenSplitHeadProxyAsync | 1/23 | — | — |
+| 19 | TweenSplitSparse | 1/23 | — | — |
+| 20 | MeshTweenSplit | 1/23 | — | — |
+| 21 | MeshTweenAlt | 1/23 | — | — |
+| 22 | MeshTweenSplitFastProxy | 1/23 | — | — |
+| 23 | MeshTweenSplitSparse | 1/23 | — | — |
+| 24 | StepTweenSplitHeadProxy | 1/23 | — | — |
+| 25 | StepTweenSplitLinear | 1/23 | — | Parallel Filter `1/34` |
+| 26 | StepTweenSplitFastProxy | 1/23 | — | Parallel Filter `1/34` |
+| 27 | StepTweenSplitLinearCache | 1/23 | — | Parallel Filter `1/34`; short run, not cache refresh |
+| 28 | StepTweenSplitHeadProxyAsync | 1/23 | — | Parallel Filter `1/34` |
+| 29 | StepTweenSplitSparse | 1/23 | — | Parallel Filter `1/34` |
+
+The **23 tracked layer types** are Dense, RMSNorm, LayerNorm, SwiGLU,
+Softmax, Embedding, MHA (self-attention), CNN1/2/3, ConvT1/2/3, RNN, LSTM,
+Sequential, Residual, Mamba, Stack, Metacognition, GDN, KMeans, and Parallel.
+`View` and `Flatten` are shape adapters, not separate trained layers in this
+matrix. Seqmix tensor execution and MHA cross-attention are outside this
+baseline because they aren't implemented.
+
+### Inheritance and controls
+
+These are also values in the [TrainMode enum](../include/welvet/train_mode.hpp),
+but a Stack-root checkpoint test does not verify how each policy behaves
+inside a branch. CamSync is a separate sync operation.
+
+| Go ID | Setting | Stack-root dtype check | Branch evidence |
+|---:|---|---:|---|
+| 0 | Inherit | 34/34 | Root resolves to NormalBP; no branch inheritance sweep |
+| 30 | Freeze | 34/34 | No branch-control sweep |
+| 31 | Shadow | 34/34 | Separate Float32 teacher/student volume fixture passed Go comparison and replay |
+| 32 | Adversarial | 34/34 | No adversarial branch sweep |
+| 33 | Memory | 34/34 | No sleep/wake branch sweep |
+
+### Parallel configurations
+
+Count combine rules separately from layer coverage. Go has seven: Add, Avg,
+Concat, Filter, Max, SparseK, and Disagree.
+
+| Go comparisons | Combine rules checked at Float32 | Combine rules swept at all 34 dtypes |
+|---|---|---|
+| NormalBP, same-type branches | 7/7 | 1/7 (Add) |
+| StepTweenSplit modes 25–29, two-tick fixture | 1/7 (Filter) per mode | 0/7 |
+
+Those counts are for the listed fixtures, not a percentage of all Parallel
+configurations. Branch count, ordered child kinds and dtypes, mixed training
+controls, gates, nesting, shapes, and placement are separate test dimensions.
+Track new results by those settings as fixtures are added.
+
+## Run the checks
+
 Build the library and wire CLI first, and have `w2a` checked out beside
 `welvet.opencl` (or set `W2A_ROOT`). The native backend needs only an OpenCL
 GPU; the **test runner** needs Go to run the reference.
