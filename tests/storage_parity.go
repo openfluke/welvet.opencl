@@ -53,6 +53,26 @@ func nativeStatus(s C.welvet_status) error {
 
 func data(w *wire) *C.uint8_t { return (*C.uint8_t)(unsafe.Pointer(&w.Bytes()[0])) }
 
+func (w *wire) denseChild(in, out int, dtype core.DType, init []float32) {
+	w.put(int32(1), int32(in), int32(out), int32(core.ActivationLinear), int32(dtype), init, int32(0))
+}
+
+func (w *wire) noControls(n int) {
+	for range n {
+		w.put([2]int32{}, [3]float64{}, int32(0)) // no branch modes, modifiers, CamSync
+	}
+}
+
+func (w *wire) denseStores(layers []*dense.Layer) error {
+	w.put(int32(len(layers)))
+	for _, layer := range layers {
+		if err := w.store(layer.Weights); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func checkStorage(dtype core.DType, mode parallel.TrainMode) error {
 	init := [2][]float32{{0.25, -0.5, 0.75, 0.125}, {-0.25, 0.5, 0.875, -0.125}}
 	var descriptor wire
@@ -67,22 +87,12 @@ func checkStorage(dtype core.DType, mode parallel.TrainMode) error {
 		}
 		layers[i].Exec.Backend = core.BackendCPUTiled
 		ops[i] = layers[i]
-		descriptor.put(int32(1), int32(2), int32(2), int32(core.ActivationLinear), int32(dtype), w, int32(0))
+		descriptor.denseChild(2, 2, dtype, w)
 	}
-	for range len(layers) + 1 {
-		descriptor.put([2]int32{}, [3]float64{}, int32(0)) // no branch modes, modifiers, CamSync
-	}
-	descriptor.put(int32(len(layers)))
-	for _, layer := range layers {
-		if err := descriptor.store(layer.Weights); err != nil {
-			return err
-		}
-	}
-	var session *C.welvet_model_session
-	if err := nativeStatus(C.welvet_model_mount(data(&descriptor), C.size_t(descriptor.Len()), &session)); err != nil {
+	descriptor.noControls(len(layers) + 1)
+	if err := descriptor.denseStores(layers); err != nil {
 		return err
 	}
-	defer C.welvet_model_release(session)
 
 	ref, err := parallel.NewStack(ops...)
 	if err != nil {
@@ -91,14 +101,93 @@ func checkStorage(dtype core.DType, mode parallel.TrainMode) error {
 	input, target := core.NewTensor[float32](2, 2), core.NewTensor[float32](2, 2)
 	copy(input.Data, []float32{0.25, -0.75, 0.5, 0.625})
 	copy(target.Data, []float32{-0.5, 0.25, 0.125, -0.75})
+	return checkSessionStorage(&descriptor, layers, input, target, mode, func(lr float64) error {
+		_, err := parallel.TrainStackMSE(ref, input, target, mode, lr)
+		return err
+	})
+}
+
+// The combine order is the WMN1 wire enum order.
+var normalBPCombines = [...]parallel.CombineMode{
+	parallel.CombineConcat, parallel.CombineAdd, parallel.CombineAvg, parallel.CombineFilter,
+	parallel.CombineMax, parallel.CombineSparseK, parallel.CombineDisagree,
+}
+
+func checkParallelStorage(dtype core.DType, code int, combine parallel.CombineMode) error {
+	const batch, seq, dim, branches = 2, 2, 3, 3
+	values := func(n, seed int) []float32 {
+		out := make([]float32, n)
+		for i := range out {
+			out[i] = float32((i*13+seed)%29-14) / 32
+		}
+		return out
+	}
+	cfg := parallel.Config{Dim: dim, OutFeat: dim, Branches: branches, Combine: combine,
+		SeqLen: seq, SparseK: 2, DisagreeBeta: 0.375}
+	packed := values(branches*dim*dim, 7)
+	var gate []float32
+	if combine == parallel.CombineFilter {
+		gate = values(branches*dim, 17)
+	}
+	ref, err := parallel.NewConfigured(cfg, dtype, quant.FormatNone, packed, gate)
+	if err != nil {
+		return err
+	}
+	ref.Exec.Backend = core.BackendCPUTiled
+
+	var descriptor wire
+	descriptor.put(int32(0x314e4d57), int32(1), int32(1), [4]int32{}) // Parallel root
+	descriptor.put(int32(23), int32(code), int32(dim), int32(dim), int32(seq),
+		int32(cfg.SparseK), cfg.DisagreeBeta, int32(branches))
+	var layers []*dense.Layer
+	for i, op := range ref.Branches {
+		layer := op.(*dense.Layer)
+		layer.Exec.Backend = core.BackendCPUTiled
+		layers = append(layers, layer)
+		descriptor.denseChild(dim, dim, dtype, packed[i*dim*dim:(i+1)*dim*dim])
+	}
+	if ref.Gate == nil {
+		descriptor.put(int32(0))
+	} else {
+		descriptor.put(int32(1))
+		descriptor.denseChild(dim, branches, dtype, gate)
+		ref.Gate.Exec.Backend = core.BackendCPUTiled
+		layers = append(layers, ref.Gate)
+	}
+	descriptor.noControls(2 + branches) // session root, Parallel child and its branches
+	if err := descriptor.denseStores(layers); err != nil {
+		return err
+	}
+
+	input := core.NewTensor[float32](batch, seq, dim)
+	target := core.NewTensor[float32](batch, seq, cfg.OutDim())
+	copy(input.Data, values(len(input.Data), 3))
+	copy(target.Data, values(len(target.Data), 11))
+	return checkSessionStorage(&descriptor, layers, input, target, parallel.ModeNormalBP, func(lr float64) error {
+		_, err := parallel.TrainMSE(ref, input, target, parallel.ModeNormalBP, lr)
+		return err
+	})
+}
+
+func checkSessionStorage(descriptor *wire, layers []*dense.Layer, input, target *core.Tensor[float32], mode parallel.TrainMode, trainGo func(float64) error) error {
+	var session *C.welvet_model_session
+	if err := nativeStatus(C.welvet_model_mount(data(descriptor), C.size_t(descriptor.Len()), &session)); err != nil {
+		return err
+	}
+	defer C.welvet_model_release(session)
+
 	var batch wire
 	for _, t := range []*core.Tensor[float32]{input, target} {
-		batch.put([3]int32{2, 2, 2}, t.Data)
+		batch.put(int32(len(t.Shape)))
+		for _, d := range t.Shape {
+			batch.put(int32(d))
+		}
+		batch.put(t.Data)
 	}
 	// A non-Float32 learning rate also exercises the native Float64 store.
 	const lr = 0.190000000001
 	for step := 1; step <= 3; step++ {
-		if _, err := parallel.TrainStackMSE(ref, input, target, mode, lr); err != nil {
+		if err := trainGo(lr); err != nil {
 			return fmt.Errorf("Go step %d: %w", step, err)
 		}
 		var loss C.double
@@ -106,11 +195,9 @@ func checkStorage(dtype core.DType, mode parallel.TrainMode) error {
 			return fmt.Errorf("step %d: %w", step, err)
 		}
 		var want wire
-		want.put(int32(0x3153574e), int32(len(layers)))
-		for _, layer := range layers {
-			if err := want.store(layer.Weights); err != nil {
-				return err
-			}
+		want.put(int32(0x3153574e))
+		if err := want.denseStores(layers); err != nil {
+			return err
 		}
 		want.put(int32(0)) // no operation-specific extras
 		var out C.welvet_opencl_blob
@@ -165,6 +252,20 @@ func main() {
 		}
 		if clean {
 			fmt.Printf("%s: exact native stores across all %d dtypes\n", mode, len(core.AllDTypes))
+		}
+		if mode == parallel.ModeNormalBP {
+			for code, combine := range normalBPCombines {
+				clean := true
+				for _, dtype := range core.AllDTypes {
+					if err := checkParallelStorage(dtype, code, combine); err != nil {
+						fmt.Fprintf(os.Stderr, "%s / Parallel %s / %s: %v\n", mode, combine, dtype, err)
+						failed, clean = true, false
+					}
+				}
+				if clean {
+					fmt.Printf("%s / Parallel %s: exact native stores across all %d dtypes\n", mode, combine, len(core.AllDTypes))
+				}
+			}
 		}
 	}
 	if failed {

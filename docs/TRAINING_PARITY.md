@@ -4,8 +4,8 @@
 
 Go defines **29 training modes** (IDs 1–29), plus `Inherit` and four controls.
 The tracker uses **34 FormatNone storage dtypes** and **23 layer types**.
-NormalBP has a dtype sweep on all 23; that does not mean every layer variant
-or graph configuration has passed.
+NormalBP is signed off for this layer/dtype baseline. Graph permutations
+and unsupported layer variants are outside that sign-off.
 
 A layer counts as swept once a Go fixture has passed at every applicable
 dtype: normally `34/34`, `1/1` for Float32-only GDN, and a weightless fixture
@@ -14,39 +14,39 @@ not universal bit-exactness or coverage of all permutations.
 
 **Shared baseline:** all 29 modes have a `34/34` sweep on the same layer type
 (Dense). The table shows what has been verified **beyond** that common
-result. `—` means no additional completed sweep or partial check is counted.
+result. `—` means no additional dtype sweep is complete.
 
-| Go ID | Training mode | Layers with dtype sweep | Additional dtype sweeps | Partial dtype checks |
-|---:|---|---:|---|---|
-| 1 | NormalBP | **23/23** | Every other tracked layer: `34/34` where applicable, GDN `1/1`, Softmax weightless | — |
-| 2 | StepBP | 1/23 | — | — |
-| 3 | Tween | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` | — |
-| 4 | TweenChain | 1/23 | — | — |
-| 5 | StepTween | 1/23 | — | — |
-| 6 | StepTweenChain | 1/23 | — | — |
-| 7 | MeshBP | 1/23 | — | — |
-| 8 | MeshTween | 1/23 | — | — |
-| 9 | MeshTweenChain | 1/23 | — | — |
-| 10 | TweenSplit | 1/23 | — | — |
-| 11 | StepTweenSplit | 1/23 | — | — |
-| 12 | TweenAlt | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` | — |
-| 13 | StepTweenAlt | 1/23 | — | — |
-| 14 | TweenSplitHeadProxy | 1/23 | — | — |
-| 15 | TweenSplitLinear | 1/23 | — | — |
-| 16 | TweenSplitFastProxy | 1/23 | — | — |
-| 17 | TweenSplitLinearCache | 1/23 | — | — |
-| 18 | TweenSplitHeadProxyAsync | 1/23 | — | — |
-| 19 | TweenSplitSparse | 1/23 | — | — |
-| 20 | MeshTweenSplit | 1/23 | — | — |
-| 21 | MeshTweenAlt | 1/23 | — | — |
-| 22 | MeshTweenSplitFastProxy | 1/23 | — | — |
-| 23 | MeshTweenSplitSparse | 1/23 | — | — |
-| 24 | StepTweenSplitHeadProxy | 1/23 | — | — |
-| 25 | StepTweenSplitLinear | 1/23 | — | Parallel Filter `1/34` |
-| 26 | StepTweenSplitFastProxy | 1/23 | — | Parallel Filter `1/34` |
-| 27 | StepTweenSplitLinearCache | 1/23 | — | Parallel Filter `1/34`; short run, not cache refresh |
-| 28 | StepTweenSplitHeadProxyAsync | 1/23 | — | Parallel Filter `1/34` |
-| 29 | StepTweenSplitSparse | 1/23 | — | Parallel Filter `1/34` |
+| Go ID | Training mode | Layers with dtype sweep | Additional dtype sweeps |
+|---:|---|---:|---|
+| 1 | **NormalBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
+| 2 | StepBP | 1/23 | — |
+| 3 | Tween | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` |
+| 4 | TweenChain | 1/23 | — |
+| 5 | StepTween | 1/23 | — |
+| 6 | StepTweenChain | 1/23 | — |
+| 7 | MeshBP | 1/23 | — |
+| 8 | MeshTween | 1/23 | — |
+| 9 | MeshTweenChain | 1/23 | — |
+| 10 | TweenSplit | 1/23 | — |
+| 11 | StepTweenSplit | 1/23 | — |
+| 12 | TweenAlt | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` |
+| 13 | StepTweenAlt | 1/23 | — |
+| 14 | TweenSplitHeadProxy | 1/23 | — |
+| 15 | TweenSplitLinear | 1/23 | — |
+| 16 | TweenSplitFastProxy | 1/23 | — |
+| 17 | TweenSplitLinearCache | 1/23 | — |
+| 18 | TweenSplitHeadProxyAsync | 1/23 | — |
+| 19 | TweenSplitSparse | 1/23 | — |
+| 20 | MeshTweenSplit | 1/23 | — |
+| 21 | MeshTweenAlt | 1/23 | — |
+| 22 | MeshTweenSplitFastProxy | 1/23 | — |
+| 23 | MeshTweenSplitSparse | 1/23 | — |
+| 24 | StepTweenSplitHeadProxy | 1/23 | — |
+| 25 | StepTweenSplitLinear | 1/23 | — |
+| 26 | StepTweenSplitFastProxy | 1/23 | — |
+| 27 | StepTweenSplitLinearCache | 1/23 | — |
+| 28 | StepTweenSplitHeadProxyAsync | 1/23 | — |
+| 29 | StepTweenSplitSparse | 1/23 | — |
 
 The **23 tracked layer types** are Dense, RMSNorm, LayerNorm, SwiGLU,
 Softmax, Embedding, MHA (self-attention), CNN1/2/3, ConvT1/2/3, RNN, LSTM,
@@ -76,8 +76,16 @@ Concat, Filter, Max, SparseK, and Disagree.
 
 | Go comparisons | Combine rules checked at Float32 | Combine rules swept at all 34 dtypes |
 |---|---|---|
-| NormalBP, same-type branches | 7/7 | 1/7 (Add) |
+| **NormalBP — Done** (same-type branches) | 7/7 | **7/7** (gradients, replay, and native checkpoints) |
 | StepTweenSplit modes 25–29, two-tick fixture | 1/7 (Filter) per mode | 0/7 |
+
+Modes 25–29 have only a Float32 Filter check (`1/34` dtypes). Mode 27's
+two-tick fixture does not test cache refresh.
+
+The NormalBP rank-3 `w2a` fixtures compare outputs, gradients, loss, and
+decoded updated weights against Go and pass byte-for-byte OpenCL replay.
+The native test compares checkpoint bytes after each of three updates. Both
+checks include Filter's trainable gate.
 
 Those counts are for the listed fixtures, not a percentage of all Parallel
 configurations. Branch count, ordered child kinds and dtypes, mixed training
@@ -92,9 +100,11 @@ GPU; the **test runner** needs Go to run the reference.
 
 ```bash
 ./scripts/test-training-matrix.sh all -v
+./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBP$'
+WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBPEdges$'
 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBP$/^ConvT$/NormalBP_leaf'
 WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh line -v
-./scripts/test-native-storage.sh
+./scripts/test-native-storage.sh '^NormalBP$'
 ```
 
 The groups are `normalbp`, `local` (Tween, proxy, and heterogeneous Parallel),
@@ -118,12 +128,16 @@ There are two different checks:
 
 `test-native-storage.sh` is a separate Linux test for the shared library. It
 compares the model-session checkpoint bytes against Go after each of three
-training calls, using a two-layer Dense Stack and all 34 storage dtypes. An
-optional mode regex narrows the run, for example
+training calls, using a two-layer Dense Stack and all 34 storage dtypes.
+Selecting NormalBP also sweeps the seven Parallel combines and checks all
+branch and gate stores: `./scripts/test-native-storage.sh '^NormalBP$'`.
+An optional mode regex can select other subsets, for example
 `./scripts/test-native-storage.sh '^(TweenSplit|StepTweenSplit)$'`.
 
 ## Verified on GTX 1650 SUPER
 
+- All 219 `w2a` NormalBP fixtures passed against Go across the baseline run
+  and the targeted Softmax rerun after the rounding fix.
 - The two-layer Dense fixture matched Go checkpoint bytes for all 34 dtypes
   under all 27 non-Mesh mode settings. The modifier settings here are tested
   at the Stack root, not with every possible branch configuration.
@@ -136,10 +150,16 @@ optional mode regex narrows the run, for example
 - NormalBP dtype sweeps passed for RNN, LSTM, Mamba, Sequential, Residual,
   Metacognition, Stack, Parallel, RMSNorm, Embedding, and self-attention MHA.
   The scope is the layer and topology fixtures provided by `w2a`.
+- NormalBP Parallel matched native Go checkpoint bytes for all 34 dtypes
+  under each of the seven combine rules, across three consecutive updates.
+  Add and Avg also passed the all-dtype single-cell, chain, and two-cell
+  volume fixtures.
 - LayerNorm, SwiGLU, and Softmax passed the NormalBP leaf and volume sweeps
   across all 34 fixture dtype settings. LayerNorm and SwiGLU passed the
   exact-bit tensor checks; the Softmax spectrum passed its declared
-  tolerance, with some variants below exact-bit agreement.
+  tolerance, with some variants below exact-bit agreement. The polymorphic
+  Parallel Softmax fixture passed its stricter loss check after making the
+  GPU Float32 rounding points explicit.
 - CNN1–3, ConvT1–3, and KMeans passed the NormalBP leaf and volume sweeps,
   including the provided all-34-dtype fixtures. GDN passed its Float32
   leaf and volume cases at the harness's declared tolerances.

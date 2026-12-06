@@ -376,12 +376,16 @@ __kernel void softmax_forward_row(__global const float* restrict x, __global flo
 
   float se = 0.0f;
   for (int i = 0; i < cols; ++i) {
-    // Go: exp in float64, then round each term to Float32.
-    result[i] = (float)(exp((real)(row_logits[i] - mx)));
-    se += result[i];
+    // Go rounds the subtraction, exponential, and each left-to-right
+    // addition to Float32 before consuming them in the next operation.
+    const float shifted = convert_float_rte((real)row_logits[i] - (real)mx);
+    result[i] = convert_float_rte(exp((real)shifted));
+    se = convert_float_rte((real)se + (real)result[i]);
   }
   for (int i = 0; i < cols; ++i) {
-    result[i] /= se;
+    // OpenCL Float32 division may use an approximate reciprocal. In the
+    // FP64 parity path, widen the two rounded Float32 operands before dividing.
+    result[i] = convert_float_rte((real)result[i] / (real)se);
   }
 
   float alpha = entmax_alpha;
