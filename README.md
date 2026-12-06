@@ -6,7 +6,7 @@
 
 | | |
 |--|--|
-| **Version** | **`0.79`** — all 29 [training modes](docs/TRAINING_PARITY.md) signed off on the FP64 OpenCL fixture matrix; unreleased |
+| **Version** | [**`0.79`**](https://github.com/openfluke/welvet.opencl/releases/tag/v0.79) — all 29 [training modes](docs/TRAINING_PARITY.md) signed off on the FP64 OpenCL fixture matrix |
 | **Engine coverage** | [Verified features and remaining gaps](#engine-coverage) |
 | **Compute** | OpenCL C 1.2 GPU kernels; tested on Linux with NVIDIA GTX 1650 SUPER |
 | **Parity reference** | [openfluke/welvet](https://github.com/openfluke/welvet) |
@@ -86,7 +86,7 @@ All **29 Go training modes** are signed off in the [training coverage table](doc
 
 - **Go routing:** add opt-in Go dispatch to the OpenCL library for model sessions, forward, backward, and training. Reusing the CUDA-compatible `w2a` wire does not integrate the OpenCL backend into Go.
 - **Device and platform coverage:** validate additional NVIDIA drivers, AMD and Intel GPUs, and mobile/embedded GPUs. Prioritize Adreno and Mali, then validate PowerVR and tune the shared kernels where drivers differ. Windows and non-Linux builds are not validated; confirm packaging and installation on the supported targets before release.
-- **Performance and release:** collect repeatable correctness and throughput results against Go and the relevant native backends. The `0.79` milestone is not a published release.
+- **Performance and delivery:** collect repeatable correctness and throughput results against Go and the relevant native backends. The `0.79` source release does not certify performance or platform compatibility.
 
 Run `./build/welvet_dense_fwd --gaps` for the native implementation census; use the [parity notes](docs/TRAINING_PARITY.md) for what has actually been verified.
 
@@ -154,6 +154,18 @@ Use the [training parity runner](docs/TRAINING_PARITY.md) to select NormalBP, lo
 On the GTX 1650 SUPER, GPU smoke passed in FP64 and FP32, and device initialization correctly rejected an invalid GPU index and a missing GPU. Go comparisons include the [training modes in the tracker](docs/TRAINING_PARITY.md#training-mode-coverage), the Dense, CNN, ConvT, LSTM, Mamba, Metacognition, MHA, and GDN forward suites, and selected branch-control and CamSync cases. GDN inference and training passed in both device precision modes. These results do not cover the full `w2a` matrix or performance.
 
 Reference: [w2a test inventory](https://github.com/openfluke/w2a/blob/main/docs/TEST_INVENTORY.md) · [Welvet family test tally](https://github.com/openfluke/w2a/blob/main/docs/WELVET_FAMILY_TEST_TALLY.md).
+
+## Release
+
+From a clean checkout with an authenticated `gh` CLI:
+
+```bash
+./release.sh --plan               # Show the version, tag, and target repo
+./release.sh --dry-run            # Prepare release notes without publishing
+./release.sh                      # Push the source tag and publish on GitHub
+```
+
+For a new release, use `--package` to also build and attach Linux x86_64 shared and static libraries, headers, the CLI, and a SHA-256 checksum. This option needs the OpenCL development headers, loader, and a GPU for the smoke tests. For a non-system SDK, set `OpenCL_INCLUDE_DIR` and `OpenCL_LIBRARY` in the environment. Packages are built for the host toolchain and still need a compatible GPU driver at runtime. Use `--package --dry-run` to prepare a local package under `build-release/dist/` without publishing. Optionally add `--draft` to create a draft release.
 
 ## License and provenance
 
