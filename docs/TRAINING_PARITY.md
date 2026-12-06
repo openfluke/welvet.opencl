@@ -4,8 +4,8 @@
 
 Go defines **29 training modes** (IDs 1–29), plus `Inherit` and four controls.
 The tracker uses **34 FormatNone storage dtypes** and **23 layer types**.
-NormalBP is signed off for this layer/dtype baseline. Graph permutations
-and unsupported layer variants are outside that sign-off.
+NormalBP and StepBP are signed off for this layer/dtype baseline. Graph
+permutations and unsupported layer variants are outside that sign-off.
 
 A layer counts as swept once a Go fixture has passed at every applicable
 dtype: normally `34/34`, `1/1` for Float32-only GDN, and a weightless fixture
@@ -19,7 +19,7 @@ result. `—` means no additional dtype sweep is complete.
 | Go ID | Training mode | Layers with dtype sweep | Additional dtype sweeps |
 |---:|---|---:|---|
 | 1 | **NormalBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
-| 2 | StepBP | 1/23 | — |
+| 2 | **StepBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
 | 3 | Tween | 4/23 | CNN1 and ConvT1 `34/34` each; GDN `1/1` |
 | 4 | TweenChain | 1/23 | — |
 | 5 | StepTween | 1/23 | — |
@@ -77,6 +77,7 @@ Concat, Filter, Max, SparseK, and Disagree.
 | Go comparisons | Combine rules checked at Float32 | Combine rules swept at all 34 dtypes |
 |---|---|---|
 | **NormalBP — Done** (same-type branches) | 7/7 | **7/7** (gradients, replay, and native checkpoints) |
+| **StepBP — Done** (two-hop Line) | 7/7 | **7/7** (Go comparison and native checkpoints) |
 | StepTweenSplit modes 25–29, two-tick fixture | 1/7 (Filter) per mode | 0/7 |
 
 Modes 25–29 have only a Float32 Filter check (`1/34` dtypes). Mode 27's
@@ -103,8 +104,9 @@ GPU; the **test runner** needs Go to run the reference.
 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBP$'
 WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBPEdges$'
 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBP$/^ConvT$/NormalBP_leaf'
+./scripts/test-training-matrix.sh line -v -run '^TestGoVCudaStepBPTrain$'
 WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh line -v
-./scripts/test-native-storage.sh '^NormalBP$'
+./scripts/test-native-storage.sh '^(NormalBP|StepBP)$'
 ```
 
 The groups are `normalbp`, `local` (Tween, proxy, and heterogeneous Parallel),
@@ -129,8 +131,10 @@ There are two different checks:
 `test-native-storage.sh` is a separate Linux test for the shared library. It
 compares the model-session checkpoint bytes against Go after each of three
 training calls, using a two-layer Dense Stack and all 34 storage dtypes.
-Selecting NormalBP also sweeps the seven Parallel combines and checks all
-branch and gate stores: `./scripts/test-native-storage.sh '^NormalBP$'`.
+NormalBP also sweeps the seven Parallel combines in a Parallel-root fixture.
+StepBP sweeps them in a two-hop Line (Parallel then Dense), including the
+first call before the first sample completes the line. Both check raw
+branch and Filter gate stores at every dtype; StepBP also checks the tail.
 An optional mode regex can select other subsets, for example
 `./scripts/test-native-storage.sh '^(TweenSplit|StepTweenSplit)$'`.
 
@@ -138,14 +142,21 @@ An optional mode regex can select other subsets, for example
 
 - All 219 `w2a` NormalBP fixtures passed against Go across the baseline run
   and the targeted Softmax rerun after the rounding fix.
+- All 134 `w2a` StepBP suite fixtures passed: 79 Line checks and 55 companion
+  grid and mesh regressions. The Line sign-off includes both KMeans output
+  modes, all seven Parallel combines, and Float32 polymorphic Parallel
+  branches. The companion regressions do not sign off MeshBP.
+- Fresh-process replay passed for selected StepBP fixtures, including
+  Float32 multi-hop cases for all seven combines, both KMeans output modes,
+  and Filter with stateful Metacognition branches.
 - The two-layer Dense fixture matched Go checkpoint bytes for all 34 dtypes
   under all 27 non-Mesh mode settings. The modifier settings here are tested
   at the Stack root, not with every possible branch configuration.
 - The `w2a` single-cell Dense clock fixtures passed for all 34 dtypes across
   the seven Mesh modes. These fixtures compare decoded weights and use the
   harness's own replay and Go comparisons.
-- The `w2a` one-hop Dense fixtures passed for all 34 dtypes in StepBP,
-  StepTween, StepTweenAlt, StepTweenChain, and StepTweenSplit. Dense MeshBP
+- The `w2a` one-hop Dense fixtures passed for all 34 dtypes in StepTween,
+  StepTweenAlt, StepTweenChain, and StepTweenSplit. Dense MeshBP
   also passed all 34 dtypes in the `2×1×1` volume and `2×2×2` clock fixtures.
 - NormalBP dtype sweeps passed for RNN, LSTM, Mamba, Sequential, Residual,
   Metacognition, Stack, Parallel, RMSNorm, Embedding, and self-attention MHA.
