@@ -1,0 +1,93 @@
+cmake_minimum_required(VERSION 3.20)
+project(welvet_opencl VERSION 0.0.1 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CTest)
+find_package(OpenCL 1.2 REQUIRED)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+option(WELVET_BUILD_SHARED "Build the native C ABI as a shared library" ON)
+option(WELVET_BUILD_TOOLS "Build the parity wire tool" ON)
+option(WELVET_BUILD_EXAMPLES "Build the OpenCL GPU smoke example" ON)
+
+file(GLOB kernel_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/kernels/*.cl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${kernel_files})
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/kernels/engine.cl" kernel_source)
+list(REMOVE_ITEM kernel_files "${CMAKE_CURRENT_SOURCE_DIR}/kernels/engine.cl")
+foreach(kernel IN LISTS kernel_files)
+  file(READ "${kernel}" kernel_part)
+  string(APPEND kernel_source "\n${kernel_part}\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_opencl.hpp" CONTENT
+  "#pragma once\ninline constexpr char embedded_opencl[] = R\"welvetcl(\n@kernel_source@)welvetcl\";\n" @ONLY)
+
+file(GLOB_RECURSE engine_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+add_library(welvet_opencl_objects OBJECT ${engine_sources})
+target_compile_definitions(welvet_opencl_objects PRIVATE
+  CL_TARGET_OPENCL_VERSION=120 WELVET_VERSION="${PROJECT_VERSION}")
+if(WELVET_BUILD_SHARED)
+  target_compile_definitions(welvet_opencl_objects PRIVATE WELVET_BUILD_SHARED WELVET_EXPORTS)
+endif()
+target_include_directories(welvet_opencl_objects PUBLIC include PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(welvet_opencl_objects PUBLIC OpenCL::OpenCL)
+set_target_properties(welvet_opencl_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+function(welvet_fp_options target)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(${target} PRIVATE -ffp-contract=off)
+  elseif(MSVC)
+    target_compile_options(${target} PRIVATE /fp:strict)
+  endif()
+endfunction()
+welvet_fp_options(welvet_opencl_objects)
+
+if(WELVET_BUILD_SHARED)
+  add_library(welvet_opencl SHARED)
+  target_compile_definitions(welvet_opencl INTERFACE WELVET_BUILD_SHARED)
+else()
+  add_library(welvet_opencl STATIC)
+endif()
+target_link_libraries(welvet_opencl PRIVATE welvet_opencl_objects)
+target_include_directories(welvet_opencl PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+add_library(welvet::opencl ALIAS welvet_opencl)
+
+function(welvet_link_tool target)
+  # Link the C++ object API directly where a shared DLL only exports C symbols.
+  if(WIN32)
+    target_link_libraries(${target} PRIVATE welvet_opencl_objects)
+  else()
+    target_link_libraries(${target} PRIVATE welvet_opencl)
+    if(UNIX AND NOT APPLE)
+      set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+    endif()
+  endif()
+  welvet_fp_options(${target})
+endfunction()
+
+if(WELVET_BUILD_TOOLS)
+  add_executable(welvet_dense_fwd tools/dense_fwd/main.cpp tools/dense_fwd/volume_fwd.cpp
+                 tools/dense_fwd/stepbp_wires.cpp)
+  welvet_link_tool(welvet_dense_fwd)
+  install(TARGETS welvet_dense_fwd RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+if(WELVET_BUILD_EXAMPLES)
+  add_executable(example_opencl_smoke examples/opencl_smoke/main.cpp)
+  welvet_link_tool(example_opencl_smoke)
+  if(BUILD_TESTING)
+    add_test(NAME opencl_gpu_auto COMMAND example_opencl_smoke)
+    set_tests_properties(opencl_gpu_auto PROPERTIES ENVIRONMENT "WELVET_OPENCL_PRECISION=auto")
+    add_test(NAME opencl_gpu_fp32 COMMAND example_opencl_smoke)
+    set_tests_properties(opencl_gpu_fp32 PROPERTIES ENVIRONMENT "WELVET_OPENCL_PRECISION=f32")
+    add_test(NAME opencl_invalid_device COMMAND example_opencl_smoke)
+    set_tests_properties(opencl_invalid_device PROPERTIES
+      ENVIRONMENT "WELVET_OPENCL_DEVICE=invalid" WILL_FAIL TRUE)
+  endif()
+endif()
+
+install(TARGETS welvet_opencl ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
