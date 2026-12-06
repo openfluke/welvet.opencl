@@ -17,7 +17,8 @@ Usage: ./release.sh [options]
 
 Commit release changes before publishing. The script never moves a tag,
 force-pushes, or modifies a sibling checkout. Outputs are under build-release/.
-For a non-system SDK, set OpenCL_INCLUDE_DIR and OpenCL_LIBRARY.
+For non-system headers set OpenCL_INCLUDE_DIR; to override the runtime driver
+in the smoke tests set WELVET_OPENCL_DRIVER_LIBRARY (legacy: OpenCL_LIBRARY).
 HELP
 }
 
@@ -95,7 +96,9 @@ if (( package )); then
   prefix="$stage/$name"
   sdk_args=()
   if [[ -n "${OpenCL_INCLUDE_DIR:-}" ]]; then sdk_args+=("-DOpenCL_INCLUDE_DIR=$OpenCL_INCLUDE_DIR"); fi
-  if [[ -n "${OpenCL_LIBRARY:-}" ]]; then sdk_args+=("-DOpenCL_LIBRARY=$OpenCL_LIBRARY"); fi
+  if [[ -n "${OpenCL_LIBRARY:-}" && -z "${WELVET_OPENCL_DRIVER_LIBRARY:-}" ]]; then
+    export WELVET_OPENCL_DRIVER_LIBRARY="$OpenCL_LIBRARY"
+  fi
   for variant in shared static; do
     enabled=OFF
     if [[ "$variant" == shared ]]; then enabled=ON; fi

@@ -15,10 +15,11 @@ struct GPU {
 };
 
 std::string info_string(cl_device_id gpu, cl_device_info field) {
+  const auto& cl = cl_api();
   std::size_t n = 0;
-  if (clGetDeviceInfo(gpu, field, 0, nullptr, &n) != CL_SUCCESS || !n) return {};
+  if (cl.clGetDeviceInfo(gpu, field, 0, nullptr, &n) != CL_SUCCESS || !n) return {};
   std::string text(n, '\0');
-  if (clGetDeviceInfo(gpu, field, n, text.data(), nullptr) != CL_SUCCESS) return {};
+  if (cl.clGetDeviceInfo(gpu, field, n, text.data(), nullptr) != CL_SUCCESS) return {};
   if (text.back() == '\0') text.pop_back();
   return text;
 }
@@ -26,23 +27,26 @@ std::string info_string(cl_device_id gpu, cl_device_info field) {
 template <typename T>
 T info_value(cl_device_id gpu, cl_device_info field) {
   T value{};
-  clGetDeviceInfo(gpu, field, sizeof(value), &value, nullptr);
+  if (cl_api().clGetDeviceInfo(gpu, field, sizeof(value), &value, nullptr) != CL_SUCCESS)
+    return {};
   return value;
 }
 
 std::vector<GPU> enumerate_gpus() {
+  const auto& cl = cl_api();
   cl_uint n = 0;
-  if (clGetPlatformIDs(0, nullptr, &n) != CL_SUCCESS || !n) return {};
+  if (cl.clGetPlatformIDs(0, nullptr, &n) != CL_SUCCESS || !n) return {};
   std::vector<cl_platform_id> platforms(n);
-  if (clGetPlatformIDs(n, platforms.data(), nullptr) != CL_SUCCESS) return {};
+  if (cl.clGetPlatformIDs(n, platforms.data(), nullptr) != CL_SUCCESS) return {};
   std::vector<GPU> result;
   for (auto platform : platforms) {
     n = 0;
-    if (clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 0, nullptr, &n) != CL_SUCCESS || !n) continue;
+    if (cl.clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 0, nullptr, &n) != CL_SUCCESS || !n) continue;
     std::vector<cl_device_id> devices(n);
-    if (clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, n, devices.data(), nullptr) != CL_SUCCESS) continue;
+    if (cl.clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, n, devices.data(), nullptr) != CL_SUCCESS) continue;
     for (auto gpu : devices) {
-      if (!info_value<cl_bool>(gpu, CL_DEVICE_AVAILABLE) ||
+      if (!(info_value<cl_device_type>(gpu, CL_DEVICE_TYPE) & CL_DEVICE_TYPE_GPU) ||
+          !info_value<cl_bool>(gpu, CL_DEVICE_AVAILABLE) ||
           !info_value<cl_bool>(gpu, CL_DEVICE_COMPILER_AVAILABLE)) continue;
       result.push_back({platform, gpu, {
         static_cast<int>(result.size()), info_string(gpu, CL_DEVICE_NAME),
@@ -65,9 +69,10 @@ struct Runtime {
   Status status = initialize();
   Status initialize();
   ~Runtime() {
-    if (kernels) clReleaseProgram(kernels);
-    if (commands) clReleaseCommandQueue(commands);
-    if (context) clReleaseContext(context);
+    const auto& cl = cl_api();
+    if (kernels) cl.clReleaseProgram(kernels);
+    if (commands) cl.clReleaseCommandQueue(commands);
+    if (context) cl.clReleaseContext(context);
   }
 };
 
@@ -77,6 +82,9 @@ Runtime& runtime() {
 }
 
 Status Runtime::initialize() {
+  const auto& api = opencl_api();
+  if (!api.status) return api.status;
+  const auto& cl = api.calls;
   const auto devices = enumerate_gpus();
   if (devices.empty())
     return Status::Err(StatusCode::Unsupported, "no available OpenCL GPU with a kernel compiler");
@@ -102,22 +110,22 @@ Status Runtime::initialize() {
   cl_int err;
   const cl_context_properties props[] = {
       CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(gpu.platform), 0};
-  context = clCreateContext(props, 1, &gpu.device, nullptr, nullptr, &err);
+  context = cl.clCreateContext(props, 1, &gpu.device, nullptr, nullptr, &err);
   if (err != CL_SUCCESS) return opencl_status(err, "clCreateContext");
-  commands = clCreateCommandQueue(context, gpu.device, 0, &err);
+  commands = cl.clCreateCommandQueue(context, gpu.device, 0, &err);
   if (err != CL_SUCCESS) return opencl_status(err, "clCreateCommandQueue");
   const char* source = embedded_opencl;
-  kernels = clCreateProgramWithSource(context, 1, &source, nullptr, &err);
+  kernels = cl.clCreateProgramWithSource(context, 1, &source, nullptr, &err);
   if (err != CL_SUCCESS) return opencl_status(err, "clCreateProgramWithSource");
   const char* options = fp64 ? "-cl-std=CL1.2 -DWELVET_FP64=1"
                              : "-cl-std=CL1.2 -DWELVET_FP64=0 -cl-single-precision-constant";
-  err = clBuildProgram(kernels, 1, &gpu.device, options, nullptr, nullptr);
+  err = cl.clBuildProgram(kernels, 1, &gpu.device, options, nullptr, nullptr);
   if (err == CL_SUCCESS) return Status::Ok();
   std::size_t n = 0;
-  clGetProgramBuildInfo(kernels, gpu.device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &n);
+  cl.clGetProgramBuildInfo(kernels, gpu.device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &n);
   std::string log(n, '\0');
   if (n) {
-    clGetProgramBuildInfo(kernels, gpu.device, CL_PROGRAM_BUILD_LOG, n, log.data(), nullptr);
+    cl.clGetProgramBuildInfo(kernels, gpu.device, CL_PROGRAM_BUILD_LOG, n, log.data(), nullptr);
     if (log.back() == '\0') log.pop_back();
   }
   return Status::Err(StatusCode::Internal, "clBuildProgram on " + info.name + ": " + log);
@@ -144,6 +152,7 @@ Status default_device_info(DeviceInfo* out) {
 }
 
 std::vector<DeviceInfo> list_devices() {
+  if (!opencl_api().status) return {};
   std::vector<DeviceInfo> info;
   for (const auto& gpu : enumerate_gpus()) info.push_back(gpu.info);
   return info;

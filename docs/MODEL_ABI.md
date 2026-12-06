@@ -20,7 +20,8 @@ GPU at mount; it never loads a CPU backend.
 
 The session copies caller data and does not retain caller-owned pointers.
 Calls on one session serialize. A training error is not a transactional
-rollback. There is no Go routing or ENTITY file loader in this library.
+rollback. The standalone library has no ENTITY file loader. Opt-in Go
+placement is provided by `nativeopencl` in the [Go engine](https://github.com/openfluke/welvet).
 
 ## Wire formats
 

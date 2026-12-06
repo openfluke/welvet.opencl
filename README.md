@@ -11,7 +11,7 @@
 | **Compute** | OpenCL C 1.2 GPU kernels; tested on Linux with NVIDIA GTX 1650 SUPER |
 | **Parity reference** | [openfluke/welvet](https://github.com/openfluke/welvet) |
 | **CUDA comparison** | [CUDA `0.79` (`ce206d0`)](https://github.com/openfluke/welvet.cuda/tree/ce206d0f652862d5ec671b3bc3bac9639faa11be); [parity audit](#cuda-parity-audit) |
-| **Interop** | C ABI, [model-session ABI 1](docs/MODEL_ABI.md), and CUDA-compatible `w2a` test wires; Go routing not integrated |
+| **Interop** | C ABI, [model-session ABI 1](docs/MODEL_ABI.md), CUDA-compatible `w2a` test wires, and opt-in `nativeopencl` in Go Welvet |
 | **Validation** | [w2a](https://github.com/openfluke/w2a) via `scripts/test-w2a.sh` |
 
 | Repo | Role |
@@ -45,7 +45,7 @@ ConvT backward and KMeans assignment/gradients use OpenCL kernels. GDN uses Open
 | **M1 — Dense** | FormatNone device forward/backward with a resident weight mirror; packed quants are not implemented | 🚧 |
 | **M2 — Layers and inference** | Norms, Softmax, Embedding, MHA, SwiGLU, and composition; model-session descriptors, not native ENTITY loading | 🚧 |
 | **M3 — Backward and training** | All 29 Go training modes pass the [23-layer FormatNone fixture matrix](docs/TRAINING_PARITY.md); wider graph and device coverage remains open | 🚧 |
-| **M4 — Delivery** | Native Go routing, vendor tuning, and Adreno/Mali/PowerVR device validation remain open | ⬜ |
+| **M4 — Delivery** | Go routing and Linux/Android builds; vendor tuning and Android device validation remain open | 🚧 |
 
 Mobile GPUs are a priority, but there are no Adreno, Mali, or PowerVR results yet. The FP32 path avoids requiring hardware FP64; it is not a claim of exact-bit parity or driver compatibility on those GPUs.
 
@@ -58,7 +58,7 @@ The audit used OpenCL engine revision `56e924d` (before the version bump) and CU
 - **Dense gradient rounding:** In a `GradWOnly` cancellation case, Go and OpenCL FP64 returned a weight gradient of `1`; CUDA and OpenCL FP32 returned `0`. CUDA equivalence and Go agreement are separate checks.
 - **Sparse Mesh:** A mounted Grid with only the center cell enabled and a one-tick budget returned `empty mesh output` in all seven OpenCL Mesh modes. CUDA succeeded by retrying as a feed-forward volume. OpenCL keeps the error and does not change schedules or fall back to CPU.
 - **Shared gaps against Go:** Both stock CLIs reproduced the same 40 output-rank failures in CNN2/3 and ConvT2/3 branch-control and CamSync fixtures. Each affected dtype sweep stopped at the first mismatch; this does not establish a failure at every dtype.
-- **Integration:** Both CLIs recognize the same 193 request tags. CUDA also has in-process Go routing and packaged Linux and Windows libraries; OpenCL currently has a standalone native library and CLI, with no Go routing.
+- **Integration at audit time:** Both CLIs recognized the same 193 request tags. CUDA had in-process Go routing and packaged Linux and Windows libraries. The [Go OpenCL binding and platform builds](#go-integration) were added separately after the audit.
 
 These are results for the tested fixtures, not every graph permutation, GPU, or driver. See [training parity](docs/TRAINING_PARITY.md) for the broader OpenCL-only coverage against Go.
 
@@ -84,8 +84,8 @@ All **29 Go training modes** are signed off in the [training coverage table](doc
 
 ### Integration and delivery
 
-- **Go routing:** add opt-in Go dispatch to the OpenCL library for model sessions, forward, backward, and training. Reusing the CUDA-compatible `w2a` wire does not integrate the OpenCL backend into Go.
-- **Device and platform coverage:** validate additional NVIDIA drivers, AMD and Intel GPUs, and mobile/embedded GPUs. Prioritize Adreno and Mali, then validate PowerVR and tune the shared kernels where drivers differ. Windows and non-Linux builds are not validated; confirm packaging and installation on the supported targets before release.
+- **Go routing coverage:** extend integration tests beyond the Linux placement fixtures, including more layer and topology combinations through the model-session ABI. CLI parity tests alone do not validate in-process routing.
+- **Device and platform coverage:** validate Android runtime execution and additional NVIDIA drivers, AMD and Intel GPUs, and mobile/embedded GPUs. Prioritize Adreno and Mali, then validate PowerVR and tune the shared kernels where drivers differ. Windows packaging remains unverified.
 - **Performance and delivery:** collect repeatable correctness and throughput results against Go and the relevant native backends. The `0.79` source release does not certify performance or platform compatibility.
 
 Run `./build/welvet_dense_fwd --gaps` for the native implementation census; use the [parity notes](docs/TRAINING_PARITY.md) for what has actually been verified.
@@ -117,7 +117,7 @@ The Go reference has **34 numerical types** and **20 packed formats**. This port
 
 1. **No silent fallbacks.** OpenCL kernels run on a GPU or return an explicit error. Never retry a failed GPU operation using host implementations or an OpenCL CPU device.
 2. **Preserve storage truth.** No QAT or parallel Float32 master for lower-precision weights. Training must write updates back to the declared dtype or packed format.
-3. **Keep the backend independent.** The native engine must work without Go; the future Go binding is opt-in. Match Go semantics without inheriting sibling kernels or scores.
+3. **Keep the backend independent.** The native engine works without Go; the Go binding is opt-in. Match Go semantics without inheriting sibling kernels or scores.
 4. **Use w2a for cross-backend parity.** The sibling harness owns the shared correctness, training, and timing suites. GPU smoke and native ABI checkpoint regressions live here.
 
 ## Tree layout
@@ -133,7 +133,7 @@ The Go reference has **34 numerical types** and **20 packed formats**. This port
 
 ## Build & validate
 
-Use Linux, a C++20 compiler, CMake, OpenCL development headers and loader, and a GPU driver that exposes OpenCL. From `welvet.opencl/`:
+Use Linux, a C++20 compiler and CMake to build. Linux and Android load the OpenCL driver at runtime; they do not need a link-time OpenCL library. CMake can fetch pinned Khronos headers, or you can set `OpenCL_INCLUDE_DIR` to an existing header directory. A driver that exposes an OpenCL GPU is still required for the smoke and parity tests. From `welvet.opencl/`:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -145,7 +145,7 @@ ctest --test-dir build --output-on-failure
 ./scripts/test-w2a.sh -v -run '^TestGoVCuda(GDN|GDNTrain)$'
 ```
 
-Set `WELVET_OPENCL_DEVICE` to a GPU index from `--list` to select a device. For a manually installed SDK, pass `-DOpenCL_INCLUDE_DIR=/path/to/OpenCL-Headers -DOpenCL_LIBRARY=/path/to/libOpenCL.so.1` at configure time. The kernel source is embedded in the library and compiled by the selected GPU driver.
+Set `WELVET_OPENCL_DEVICE` to a GPU index from `--list` to select a device. On Linux and Android, `WELVET_OPENCL_DRIVER_LIBRARY` can select an alternate driver loader path. The kernel source is embedded in the library and compiled by the selected GPU driver.
 
 The parity runner reuses the CUDA test package's binary protocol and points it at the **OpenCL** executable. Test names and timing fields may still say CUDA. The runner verifies the OpenCL GPU identity before starting and does not run the Go-specific CUDA routing tests. With no `-run` filter it runs the full wire suite, which starts a fresh native process for many cases and can take considerably longer than the smoke tests. It limits native timing repeats to one for correctness checks. For timing runs, set `WELVET_OPENCL_WIRE_BENCH_MAX=0` to remove that cap and `WELVET_CUDA_BENCH_ITERS` for the configurable repeat count. The Go comparison targets FP64-capable devices; FP32 driver smoke tests are separate.
 
@@ -154,6 +154,16 @@ Use the [training parity runner](docs/TRAINING_PARITY.md) to select NormalBP, lo
 On the GTX 1650 SUPER, GPU smoke passed in FP64 and FP32, and device initialization correctly rejected an invalid GPU index and a missing GPU. Go comparisons include the [training modes in the tracker](docs/TRAINING_PARITY.md#training-mode-coverage), the Dense, CNN, ConvT, LSTM, Mamba, Metacognition, MHA, and GDN forward suites, and selected branch-control and CamSync cases. GDN inference and training passed in both device precision modes. These results do not cover the full `w2a` matrix or performance.
 
 Reference: [w2a test inventory](https://github.com/openfluke/w2a/blob/main/docs/TEST_INVENTORY.md) · [Welvet family test tally](https://github.com/openfluke/w2a/blob/main/docs/WELVET_FAMILY_TEST_TALLY.md).
+
+## Go integration
+
+The [Go engine](https://github.com/openfluke/welvet) provides explicit `nativeopencl.Mount` sessions and opt-in `BackendOpenCL` routing through `runtime/accel`; see `native/opencl/README.md` in the Go checkout. To build and install the Linux x86_64 and Android x86, x86_64, and arm64-v8a artifacts in a sibling Go checkout:
+
+```bash
+bash scripts/build_native.sh all --install-go
+```
+
+Android builds use the NDK and default to API 28. A compiled library is not proof of GPU functionality on an Android device: the vendor's OpenCL driver must be visible to the app or shell process.
 
 ## Release
 
@@ -165,7 +175,7 @@ From a clean checkout with an authenticated `gh` CLI:
 ./release.sh                      # Push the source tag and publish on GitHub
 ```
 
-For a new release, use `--package` to also build and attach Linux x86_64 shared and static libraries, headers, the CLI, and a SHA-256 checksum. This option needs the OpenCL development headers, loader, and a GPU for the smoke tests. For a non-system SDK, set `OpenCL_INCLUDE_DIR` and `OpenCL_LIBRARY` in the environment. Packages are built for the host toolchain and still need a compatible GPU driver at runtime. Use `--package --dry-run` to prepare a local package under `build-release/dist/` without publishing. Optionally add `--draft` to create a draft release.
+For a new release, use `--package` to also build and attach Linux x86_64 shared and static libraries, headers, the CLI, and a SHA-256 checksum. This option needs a compatible OpenCL GPU for the smoke tests. For non-system headers, set `OpenCL_INCLUDE_DIR` in the environment. Use `--package --dry-run` to prepare a local package under `build-release/dist/` without publishing. Optionally add `--draft` to create a draft release.
 
 ## License and provenance
 

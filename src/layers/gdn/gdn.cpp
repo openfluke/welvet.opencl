@@ -22,11 +22,12 @@ using opencl::opencl_status;
 
 Status require_gpu_f32() {
   if (auto st = opencl::init_default_device(); !st) return st;
+  const auto& cl = opencl::cl_api();
   cl_device_id device = nullptr;
-  auto err = clGetCommandQueueInfo(opencl::queue(), CL_QUEUE_DEVICE, sizeof(device), &device, nullptr);
+  auto err = cl.clGetCommandQueueInfo(opencl::queue(), CL_QUEUE_DEVICE, sizeof(device), &device, nullptr);
   if (err != CL_SUCCESS) return opencl_status(err, "gdn: query queue device");
   cl_device_fp_config fp = 0;
-  err = clGetDeviceInfo(device, CL_DEVICE_SINGLE_FP_CONFIG, sizeof(fp), &fp, nullptr);
+  err = cl.clGetDeviceInfo(device, CL_DEVICE_SINGLE_FP_CONFIG, sizeof(fp), &fp, nullptr);
   if (err != CL_SUCCESS) return opencl_status(err, "gdn: query device float32 support");
   constexpr auto required = CL_FP_ROUND_TO_NEAREST | CL_FP_DENORM | CL_FP_INF_NAN;
   if ((fp & required) != required) {

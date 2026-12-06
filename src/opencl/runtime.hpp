@@ -1,11 +1,6 @@
 #pragma once
 
-#ifdef __APPLE__
-#include <OpenCL/opencl.h>
-#else
-#include <CL/cl.h>
-#endif
-
+#include "api.hpp"
 #include "welvet/opencl/buffer.hpp"
 
 namespace welvet::opencl {
@@ -31,30 +26,32 @@ cl_int read_real(double* dst, DeviceBuffer src, std::size_t double_bytes);
 
 template <typename T>
 cl_int set_arg(cl_kernel kernel, cl_uint index, const T& value) {
-  return clSetKernelArg(kernel, index, sizeof(value), &value);
+  return cl_api().clSetKernelArg(kernel, index, sizeof(value), &value);
 }
 
 inline cl_int set_arg(cl_kernel kernel, cl_uint index, const double& value) {
-  if (use_fp64()) return clSetKernelArg(kernel, index, sizeof(value), &value);
+  if (use_fp64()) return cl_api().clSetKernelArg(kernel, index, sizeof(value), &value);
   const cl_float narrow = static_cast<cl_float>(value);
-  return clSetKernelArg(kernel, index, sizeof(narrow), &narrow);
+  return cl_api().clSetKernelArg(kernel, index, sizeof(narrow), &narrow);
 }
 
 template <typename... Args>
 cl_int enqueue(const char* name, std::size_t work, const Args&... args) {
-  if (!program()) return CL_INVALID_PROGRAM;
+  const auto compiled = program();
+  if (!compiled) return CL_INVALID_PROGRAM;
   if (work == 0) return CL_INVALID_GLOBAL_WORK_SIZE;
+  const auto& cl = cl_api();
   cl_int result;
-  cl_kernel kernel = clCreateKernel(program(), name, &result);
+  cl_kernel kernel = cl.clCreateKernel(compiled, name, &result);
   if (result != CL_SUCCESS) return result;
   cl_uint i = 0;
   ((result == CL_SUCCESS ? result = set_arg(kernel, i++, args) : result), ...);
   if (result == CL_SUCCESS) {
     // Let each driver choose a valid work-group size; the kernels don't rely on
     // shared local storage or a fixed group size.
-    result = clEnqueueNDRangeKernel(queue(), kernel, 1, nullptr, &work, nullptr, 0, nullptr, nullptr);
+    result = cl.clEnqueueNDRangeKernel(queue(), kernel, 1, nullptr, &work, nullptr, 0, nullptr, nullptr);
   }
-  clReleaseKernel(kernel);
+  cl.clReleaseKernel(kernel);
   return result;
 }
 

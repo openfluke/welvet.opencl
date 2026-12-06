@@ -3,7 +3,29 @@ project(welvet_opencl VERSION 0.79 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)
-find_package(OpenCL 1.2 REQUIRED)
+
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
+  # Khronos C headers are architecture-independent. Neither the host nor the
+  # NDK needs a link-time OpenCL library for these targets.
+  find_path(OpenCL_INCLUDE_DIR NAMES CL/cl.h
+    HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.deps/OpenCL-Headers"
+    NO_CMAKE_FIND_ROOT_PATH)
+  if(NOT OpenCL_INCLUDE_DIR)
+    include(FetchContent)
+    if(POLICY CMP0135)
+      cmake_policy(SET CMP0135 NEW)
+    endif()
+    FetchContent_Declare(welvet_opencl_headers
+      URL https://codeload.github.com/KhronosGroup/OpenCL-Headers/tar.gz/refs/tags/v2025.07.22
+      URL_HASH SHA256=98f0a3ea26b4aec051e533cb1750db2998ab8e82eda97269ed6efe66ec94a240
+      SOURCE_SUBDIR CL)
+    FetchContent_MakeAvailable(welvet_opencl_headers)
+    set(OpenCL_INCLUDE_DIR "${welvet_opencl_headers_SOURCE_DIR}")
+  endif()
+  set(welvet_opencl_dynamic ON)
+else()
+  find_package(OpenCL 1.2 REQUIRED)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +53,13 @@ if(WELVET_BUILD_SHARED)
   target_compile_definitions(welvet_opencl_objects PRIVATE WELVET_BUILD_SHARED WELVET_EXPORTS)
 endif()
 target_include_directories(welvet_opencl_objects PUBLIC include PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(welvet_opencl_objects PUBLIC OpenCL::OpenCL)
+if(welvet_opencl_dynamic)
+  target_include_directories(welvet_opencl_objects SYSTEM PRIVATE "${OpenCL_INCLUDE_DIR}")
+  target_compile_definitions(welvet_opencl_objects PRIVATE WELVET_OPENCL_DYNAMIC)
+  target_link_libraries(welvet_opencl_objects PUBLIC ${CMAKE_DL_LIBS})
+else()
+  target_link_libraries(welvet_opencl_objects PUBLIC OpenCL::OpenCL)
+endif()
 set_target_properties(welvet_opencl_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 function(welvet_fp_options target)
@@ -85,6 +113,19 @@ if(WELVET_BUILD_EXAMPLES)
     add_test(NAME opencl_invalid_device COMMAND example_opencl_smoke)
     set_tests_properties(opencl_invalid_device PROPERTIES
       ENVIRONMENT "WELVET_OPENCL_DEVICE=invalid" WILL_FAIL TRUE)
+    if(welvet_opencl_dynamic AND NOT CMAKE_CROSSCOMPILING)
+      set(expect_init_error "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_opencl_init_error.cmake")
+      add_test(NAME opencl_missing_library COMMAND "${CMAKE_COMMAND}"
+        "-Dsmoke=$<TARGET_FILE:example_opencl_smoke>"
+        "-Ddriver=${CMAKE_CURRENT_BINARY_DIR}/not-a-driver/libOpenCL.so"
+        "-Dexpected=cannot load OpenCL" -P "${expect_init_error}")
+      if(WELVET_BUILD_SHARED)
+        add_test(NAME opencl_missing_symbol COMMAND "${CMAKE_COMMAND}"
+          "-Dsmoke=$<TARGET_FILE:example_opencl_smoke>"
+          "-Ddriver=$<TARGET_FILE:welvet_opencl>"
+          "-Dexpected=missing OpenCL symbol clGetPlatformIDs" -P "${expect_init_error}")
+      endif()
+    endif()
   endif()
 endif()
 
