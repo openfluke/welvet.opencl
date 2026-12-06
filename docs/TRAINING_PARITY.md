@@ -4,8 +4,9 @@
 
 Go defines **29 training modes** (IDs 1–29), plus `Inherit` and four controls.
 The tracker uses **34 FormatNone storage dtypes** and **23 layer types**.
-NormalBP, StepBP, and Tween are signed off for this layer/dtype baseline. Graph
-permutations and unsupported layer variants are outside that sign-off.
+NormalBP, StepBP, Tween, and TweenChain are signed off for this layer/dtype
+baseline. Graph permutations and unsupported layer variants are outside that
+sign-off.
 
 A layer counts as swept once a Go fixture has passed at every applicable
 dtype: normally `34/34`, `1/1` for Float32-only GDN, and a weightless fixture
@@ -21,7 +22,7 @@ result. `—` means no additional dtype sweep is complete.
 | 1 | **NormalBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
 | 2 | **StepBP — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
 | 3 | **Tween — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
-| 4 | TweenChain | 1/23 | — |
+| 4 | **TweenChain — Done** | **23/23** | `34/34` where applicable, GDN `1/1`, Softmax weightless |
 | 5 | StepTween | 1/23 | — |
 | 6 | StepTweenChain | 1/23 | — |
 | 7 | MeshBP | 1/23 | — |
@@ -79,6 +80,7 @@ Concat, Filter, Max, SparseK, and Disagree.
 | **NormalBP — Done** (same-type branches) | 7/7 | **7/7** (gradients, replay, and native checkpoints) |
 | **StepBP — Done** (two-hop Line) | 7/7 | **7/7** (Go comparison and native checkpoints) |
 | **Tween — Done** (local credit) | 7/7 | **7/7** (Go comparison and native checkpoints) |
+| **TweenChain — Done** (two-hop Stack) | 7/7 | **7/7** (Go comparison and native checkpoints) |
 | StepTweenSplit modes 25–29, two-tick fixture | 1/7 (Filter) per mode | 0/7 |
 
 Modes 25–29 have only a Float32 Filter check (`1/34` dtypes). Mode 27's
@@ -107,14 +109,15 @@ WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh normalbp -v -run '
 ./scripts/test-training-matrix.sh normalbp -v -run '^TestGoVCudaNormalBP$/^ConvT$/NormalBP_leaf'
 ./scripts/test-training-matrix.sh line -v -run '^TestGoVCudaStepBPTrain$'
 ./scripts/test-training-matrix.sh local -v -run '^TestGoVCudaTweenTrain$'
+./scripts/test-training-matrix.sh local -v -run '^TestGoVCudaTweenChainTrain$'
 WELVET_OPENCL_WIRE_REPLAY=1 ./scripts/test-training-matrix.sh line -v
-./scripts/test-native-storage.sh '^(NormalBP|StepBP|Tween)$'
+./scripts/test-native-storage.sh '^(NormalBP|StepBP|Tween|TweenChain)$'
 ```
 
-The groups are `normalbp`, `local` (Tween, proxy, and heterogeneous Parallel),
-`line` (Step modes), `mesh`, and `cameral` (branch modifiers and CamSync). The
-optional `-run` overrides the group's default Go test filter. The tests reuse
-the CUDA wire names but only launch the OpenCL CLI. Set
+The groups are `normalbp`, `local` (Tween variants, proxy, and heterogeneous
+Parallel), `line` (Step modes), `mesh`, and `cameral` (branch modifiers and
+CamSync). The optional `-run` overrides the group's default Go test filter.
+The tests reuse the CUDA wire names but only launch the OpenCL CLI. Set
 `WELVET_OPENCL_DENSE_FWD` to use a specific build; do not relink it during a run.
 
 There are two different checks:
@@ -135,8 +138,10 @@ compares the model-session checkpoint bytes against Go after each of three
 training calls, using a two-layer Dense Stack and all 34 storage dtypes.
 NormalBP and Tween also sweep the seven combines in Parallel-root fixtures.
 StepBP sweeps them in a two-hop Line (Parallel then Dense), including the
-first call before the first sample completes the line. All three compare
-raw branch and Filter gate stores at every dtype; StepBP also checks the tail.
+first call before the first sample completes the line. TweenChain uses a
+two-hop Stack (Parallel then Dense), where the Dense tail changes the width
+so the first hop needs the tail's input gradient. All four compare raw branch
+and Filter gate stores at every dtype; StepBP and TweenChain also check the tail.
 An optional mode regex can select other subsets, for example
 `./scripts/test-native-storage.sh '^(TweenSplit|StepTweenSplit)$'`.
 
@@ -156,6 +161,14 @@ An optional mode regex can select other subsets, for example
   seven Parallel combines. Selected multi-hop and volume cases passed
   fresh-process replay. The native Parallel-root regression matched Go's
   checkpoint bytes for every combine and all 34 dtypes after each of
+  three calls.
+- All 130 `w2a` TweenChain fixtures passed against Go, covering full learning
+  rate chain-rule updates in layer and volume fixtures, both KMeans output
+  modes, and all seven Parallel combines. The full sweep reused a GPU context
+  with the same OpenCL wire handlers. Fresh CLI processes passed byte-for-byte
+  replay for selected Float32 multi-hop and volume fixtures and the `2×1×1`
+  Dense volume across all 34 dtypes. The native two-hop regression matched
+  Go's checkpoint bytes for every combine and all 34 dtypes after each of
   three calls.
 - The two-layer Dense fixture matched Go checkpoint bytes for all 34 dtypes
   under all 27 non-Mesh mode settings. The modifier settings here are tested

@@ -43,18 +43,18 @@ ConvT backward and KMeans assignment/gradients use OpenCL kernels. GDN uses Open
 | **M0 — Foundation** | GPU enumeration, OpenCL C compilation, buffer transfers, and SAXPY readback in both precision modes | ✅ |
 | **M1 — Dense** | FormatNone device forward/backward with a resident weight mirror; packed quants are not implemented | 🚧 |
 | **M2 — Layers and inference** | Norms, Softmax, Embedding, MHA, SwiGLU, and composition; model-session descriptors, not native ENTITY loading | 🚧 |
-| **M3 — Backward and training** | Dense native checkpoints match Go across 34 dtypes and 27 non-Mesh mode settings; all seven Mesh modes pass single-cell Dense fixtures across 34 dtypes; full layer matrix remains open | 🚧 |
+| **M3 — Backward and training** | NormalBP, StepBP, Tween, and TweenChain pass Go checks across all 23 tracked layers and applicable dtypes; other modes still need full layer sweeps | 🚧 |
 | **M4 — Delivery** | Native Go routing, vendor tuning, and Adreno/Mali/PowerVR device validation remain open | ⬜ |
 
 Mobile GPUs are a priority, but there are no Adreno, Mali, or PowerVR results yet. The FP32 path avoids requiring hardware FP64; it is not a claim of exact-bit parity or driver compatibility on those GPUs.
 
 ## What’s left
 
-OpenCL is not yet a drop-in replacement for `welvet.cuda` or `welvet.metal`. The Dense results above are the strongest training evidence so far; a mode working on Dense does not establish that it works on every layer.
+OpenCL is not yet a drop-in replacement for `welvet.cuda` or `welvet.metal`.
 
 ### Training and numerical parity
 
-The [training mode coverage table](docs/TRAINING_PARITY.md#training-mode-coverage) tracks all 29 Go training modes. NormalBP, StepBP, and Tween are signed off for all 23 tracked layers at every applicable FormatNone dtype (GDN is Float32-only; Softmax is weightless). All [seven Parallel combine rules](docs/TRAINING_PARITY.md#parallel-configurations) match Go's native checkpoints across all 34 dtypes in the fixtures for these three modes.
+The [training mode coverage table](docs/TRAINING_PARITY.md#training-mode-coverage) tracks all 29 Go training modes. NormalBP, StepBP, Tween, and TweenChain are signed off for all 23 tracked layers at every applicable FormatNone dtype (GDN is Float32-only; Softmax is weightless). All [seven Parallel combine rules](docs/TRAINING_PARITY.md#parallel-configurations) match Go's native checkpoints across all 34 dtypes in the fixtures for these four modes.
 
 - **Finish the Go training matrix.** Extend the layer and dtype sweeps to the remaining modes, including the local Tween and proxy families, Step lines, and Mesh grids. Expand graph coverage separately: nested and heterogeneous composition, sparse and remote-linked grids, and mixed branch controls (Freeze, Shadow, Adversarial, Memory, and CamSync). Compare native checkpoint bytes where possible; the `w2a` wire mostly compares decoded Float32 weights.
 - **Verify determinism separately from Go agreement.** Run byte-for-byte replay across the wider matrix, document reduction order and comparison tolerances per path, and repeat on more GPUs and drivers. A passing tolerance-based Go fixture is not a bit-exact result, and replay on one driver does not prove cross-driver determinism. See [training parity and test commands](docs/TRAINING_PARITY.md).
@@ -137,7 +137,7 @@ The parity runner reuses the CUDA test package's binary protocol and points it a
 
 Use the [training parity runner](docs/TRAINING_PARITY.md) to select NormalBP, local Tween/proxy, Step, Mesh, and cameral cases. Optional byte-for-byte replay checks OpenCL determinism separately from Go agreement.
 
-On the GTX 1650 SUPER, GPU smoke passed in FP64 and FP32, and device initialization correctly rejected an invalid GPU index and a missing GPU. Go comparisons include the [NormalBP, StepBP, and Tween layer and dtype matrices](docs/TRAINING_PARITY.md#training-mode-coverage), the Dense, CNN, ConvT, LSTM, Mamba, Metacognition, MHA, and GDN forward suites, and selected cases for other Step and Mesh modes, branch controls, and CamSync. GDN inference and training passed in both device precision modes. These results do not cover the full `w2a` matrix or performance.
+On the GTX 1650 SUPER, GPU smoke passed in FP64 and FP32, and device initialization correctly rejected an invalid GPU index and a missing GPU. Go comparisons include the [NormalBP, StepBP, Tween, and TweenChain layer and dtype matrices](docs/TRAINING_PARITY.md#training-mode-coverage), the Dense, CNN, ConvT, LSTM, Mamba, Metacognition, MHA, and GDN forward suites, and selected cases for other Step and Mesh modes, branch controls, and CamSync. GDN inference and training passed in both device precision modes. These results do not cover the full `w2a` matrix or performance.
 
 Reference: [w2a test inventory](https://github.com/openfluke/w2a/blob/main/docs/TEST_INVENTORY.md) · [Welvet family test tally](https://github.com/openfluke/w2a/blob/main/docs/WELVET_FAMILY_TEST_TALLY.md).
 

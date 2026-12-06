@@ -124,11 +124,17 @@ func checkParallelStorage(dtype core.DType, code int, combine parallel.CombineMo
 	}
 	cfg := parallel.Config{Dim: dim, OutFeat: dim, Branches: branches, Combine: combine,
 		SeqLen: seq, SparseK: 2, DisagreeBeta: 0.375}
-	inputShape, targetShape := []int{batch, seq, dim}, []int{batch, seq, cfg.OutDim()}
-	if mode == parallel.ModeStepBP || mode == parallel.ModeTween {
-		// Go's Dense tail (StepBP) and direct branch updates (Tween) take rank 2.
+	stackRoot := mode == parallel.ModeStepBP || mode == parallel.ModeTweenChain
+	outputWidth := cfg.OutDim()
+	if mode == parallel.ModeTweenChain {
+		// Change widths so the first hop needs the tail's input gradient.
+		outputWidth = dim - 1
+	}
+	inputShape, targetShape := []int{batch, seq, dim}, []int{batch, seq, outputWidth}
+	if stackRoot || mode == parallel.ModeTween {
+		// Go's Dense tail and Tween's direct branch updates take rank 2.
 		cfg.SeqLen = 0
-		inputShape, targetShape = []int{batch * seq, dim}, []int{batch * seq, cfg.OutDim()}
+		inputShape, targetShape = []int{batch * seq, dim}, []int{batch * seq, outputWidth}
 	}
 	input := core.NewTensor[float32](inputShape...)
 	target := core.NewTensor[float32](targetShape...)
@@ -148,7 +154,7 @@ func checkParallelStorage(dtype core.DType, code int, combine parallel.CombineMo
 
 	var descriptor wire
 	controlCount := 2 + branches // session root, Parallel child and its branches
-	if mode == parallel.ModeStepBP {
+	if stackRoot {
 		descriptor.put(int32(0x314e4d57), int32(0), int32(2), [4]int32{}) // two-hop Stack
 		controlCount++                                                    // Dense tail
 	} else {
@@ -175,22 +181,22 @@ func checkParallelStorage(dtype core.DType, code int, combine parallel.CombineMo
 		_, err := parallel.TrainMSE(ref, input, target, mode, lr)
 		return err
 	}
-	if mode == parallel.ModeStepBP {
-		width := cfg.OutDim()
-		tailInit := values(width*width, 23)
-		tail, err := dense.NewConfigured(width, width, core.ActivationLinear, dtype, quant.FormatNone, tailInit)
+	if stackRoot {
+		tailInput := cfg.OutDim()
+		tailInit := values(tailInput*outputWidth, 23)
+		tail, err := dense.NewConfigured(tailInput, outputWidth, core.ActivationLinear, dtype, quant.FormatNone, tailInit)
 		if err != nil {
 			return err
 		}
 		tail.Exec.Backend = core.BackendCPUTiled
-		descriptor.denseChild(width, width, dtype, tailInit)
+		descriptor.denseChild(tailInput, outputWidth, dtype, tailInit)
 		layers = append(layers, tail)
-		line, err := parallel.NewStack(ref, tail)
+		stack, err := parallel.NewStack(ref, tail)
 		if err != nil {
 			return err
 		}
 		trainGo = func(lr float64) error {
-			_, err := parallel.TrainStackMSE(line, input, target, mode, lr)
+			_, err := parallel.TrainStackMSE(stack, input, target, mode, lr)
 			return err
 		}
 	}
@@ -286,7 +292,8 @@ func main() {
 		if clean {
 			fmt.Printf("%s: exact native stores across all %d dtypes\n", mode, len(core.AllDTypes))
 		}
-		if mode == parallel.ModeNormalBP || mode == parallel.ModeStepBP || mode == parallel.ModeTween {
+		switch mode {
+		case parallel.ModeNormalBP, parallel.ModeStepBP, parallel.ModeTween, parallel.ModeTweenChain:
 			for code, combine := range parallelCombines {
 				clean := true
 				for _, dtype := range core.AllDTypes {
