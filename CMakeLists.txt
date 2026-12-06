@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(welvet_opencl VERSION 0.0.1 LANGUAGES CXX)
+project(welvet_opencl VERSION 0.79 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)

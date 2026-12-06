@@ -6,10 +6,11 @@
 
 | | |
 |--|--|
-| **Release state** | `0.0.1` development build; unreleased |
-| **Scorecard** | Not scored yet; no inherited credit |
+| **Version** | **`0.79`** — all 29 [training modes](docs/TRAINING_PARITY.md) signed off on the FP64 OpenCL fixture matrix; unreleased |
+| **Engine coverage** | [Verified features and remaining gaps](#engine-coverage) |
 | **Compute** | OpenCL C 1.2 GPU kernels; tested on Linux with NVIDIA GTX 1650 SUPER |
 | **Parity reference** | [openfluke/welvet](https://github.com/openfluke/welvet) |
+| **CUDA comparison** | [CUDA `0.79` (`ce206d0`)](https://github.com/openfluke/welvet.cuda/tree/ce206d0f652862d5ec671b3bc3bac9639faa11be); [parity audit](#cuda-parity-audit) |
 | **Interop** | C ABI, [model-session ABI 1](docs/MODEL_ABI.md), and CUDA-compatible `w2a` test wires; Go routing not integrated |
 | **Validation** | [w2a](https://github.com/openfluke/w2a) via `scripts/test-w2a.sh` |
 
@@ -48,6 +49,19 @@ ConvT backward and KMeans assignment/gradients use OpenCL kernels. GDN uses Open
 
 Mobile GPUs are a priority, but there are no Adreno, Mali, or PowerVR results yet. The FP32 path avoids requiring hardware FP64; it is not a claim of exact-bit parity or driver compatibility on those GPUs.
 
+## CUDA parity audit
+
+The audit used OpenCL engine revision `56e924d` (before the version bump) and CUDA `0.79` (`ce206d0`) against Go `d0848c0` using `w2a` `90b6842` on Linux, NVIDIA GTX 1650 SUPER, driver `620.73.04`. OpenCL is **not a drop-in CUDA replacement**.
+
+- **Training:** Both stock CLIs passed the same representative Go fixture for each of the **29 training modes**, with OpenCL in FP64 arithmetic. In OpenCL FP32 arithmetic, **12/29** passed; 16 missed the loss check and one missed an exact-bit activation check. Arithmetic precision is separate from weight storage dtype.
+- **Forward and NormalBP edge cases:** CUDA passed **20/20** `w2a` groups; OpenCL passed **19/20**. Sparse Softmax and Entmax execute on OpenCL, but their outputs were not bit-exact with Go; CUDA matched. The 68 reported failures are two variants repeated under 34 harness dtype IDs; Softmax has no weights.
+- **Dense gradient rounding:** In a `GradWOnly` cancellation case, Go and OpenCL FP64 returned a weight gradient of `1`; CUDA and OpenCL FP32 returned `0`. CUDA equivalence and Go agreement are separate checks.
+- **Sparse Mesh:** A mounted Grid with only the center cell enabled and a one-tick budget returned `empty mesh output` in all seven OpenCL Mesh modes. CUDA succeeded by retrying as a feed-forward volume. OpenCL keeps the error and does not change schedules or fall back to CPU.
+- **Shared gaps against Go:** Both stock CLIs reproduced the same 40 output-rank failures in CNN2/3 and ConvT2/3 branch-control and CamSync fixtures. Each affected dtype sweep stopped at the first mismatch; this does not establish a failure at every dtype.
+- **Integration:** Both CLIs recognize the same 193 request tags. CUDA also has in-process Go routing and packaged Linux and Windows libraries; OpenCL currently has a standalone native library and CLI, with no Go routing.
+
+These are results for the tested fixtures, not every graph permutation, GPU, or driver. See [training parity](docs/TRAINING_PARITY.md) for the broader OpenCL-only coverage against Go.
+
 ## What’s left
 
 OpenCL is not yet a drop-in replacement for `welvet.cuda` or `welvet.metal`.
@@ -56,9 +70,9 @@ OpenCL is not yet a drop-in replacement for `welvet.cuda` or `welvet.metal`.
 
 All **29 Go training modes** are signed off in the [training coverage table](docs/TRAINING_PARITY.md#training-mode-coverage) for **23 tracked layers** at every applicable FormatNone storage dtype (34 where supported; GDN is Float32-only and Softmax has no weights). The [seven Parallel combine rules](docs/TRAINING_PARITY.md#parallel-configurations) also match Go’s native checkpoint bytes for all 34 dtypes in the tested fixtures for every mode.
 
-- **Expand training topology coverage.** Add more nested and heterogeneous compositions, sparse and remote-linked grids, and mixed branch controls (Freeze, Shadow, Adversarial, Memory, and CamSync). Expand raw checkpoint coverage beyond the current Dense and Parallel fixtures; the `w2a` wire mostly compares decoded Float32 weights.
+- **Expand training topology coverage.** Fix the convolution output-rank mismatch in branch-control and CamSync fixtures. Add more nested and heterogeneous compositions, sparse and remote-linked grids, and mixed branch controls. Expand raw checkpoint coverage beyond the current Dense and Parallel fixtures; the `w2a` wire mostly compares decoded Float32 weights.
 - **Verify determinism separately from Go agreement.** Run byte-for-byte replay across the wider matrix, document reduction order and comparison tolerances per path, and repeat on more GPUs and drivers. A passing tolerance-based Go fixture is not a bit-exact result, and replay on one driver does not prove cross-driver determinism. See [training parity and test commands](docs/TRAINING_PARITY.md).
-- **Close precision and storage gaps.** Validate the FP32 arithmetic path beyond smoke and selected GDN cases. Float64 weight updates currently error without GPU FP64. Packed `quant.Format` layouts, packed MatVec/MatVecT kernels, and packed training writeback are not implemented. The current ABI uses Float32 activations; the 34 dtypes refer to **weight storage**.
+- **Close precision and storage gaps.** Bring Sparse Softmax and Entmax forward to bit-exact parity and address the FP32 arithmetic deviations from the audit. Float64 weight updates currently error without GPU FP64. Packed `quant.Format` layouts, packed MatVec/MatVecT kernels, and packed training writeback are not implemented. The current ABI uses Float32 activations; the 34 dtypes refer to **weight storage**.
 - **Respect the reference limits.** GDN uses Float32 storage in Go too, Softmax has no trainable weights, Step modes use a line of layers, and Mesh modes require a Grid. The target is every combination Go actually supports, not an unrestricted cross-product.
 
 ### Implementation gaps
@@ -72,27 +86,26 @@ All **29 Go training modes** are signed off in the [training coverage table](doc
 
 - **Go routing:** add opt-in Go dispatch to the OpenCL library for model sessions, forward, backward, and training. Reusing the CUDA-compatible `w2a` wire does not integrate the OpenCL backend into Go.
 - **Device and platform coverage:** validate additional NVIDIA drivers, AMD and Intel GPUs, and mobile/embedded GPUs. Prioritize Adreno and Mali, then validate PowerVR and tune the shared kernels where drivers differ. Windows and non-Linux builds are not validated; confirm packaging and installation on the supported targets before release.
-- **Performance and release:** collect repeatable correctness and throughput results against Go and the relevant native backends before assigning scorecard credit. The current scorecard is unscored and this build is unreleased.
+- **Performance and release:** collect repeatable correctness and throughput results against Go and the relevant native backends. The `0.79` milestone is not a published release.
 
 Run `./build/welvet_dense_fwd --gaps` for the native implementation census; use the [parity notes](docs/TRAINING_PARITY.md) for what has actually been verified.
 
-## Version scorecard
+## Engine coverage
 
-Use the [Go engine's 100-point board](https://github.com/openfluke/welvet#version-scorecard). Credit requires OpenCL implementation and matching `w2a` evidence. The board remains unscored during bring-up; 0 below means no points have been assigned yet.
+**Why `0.79`:** This is the [`StepTweenSplitSparse` milestone in the CUDA training ladder](https://github.com/openfluke/welvet.cuda/tree/ce206d0f652862d5ec671b3bc3bac9639faa11be#training-modes--all-29--cameral), earned here by OpenCL’s own Go comparisons: **29/29 modes**, **23/23 tracked layer types** at all applicable FormatNone weight dtypes, and **7/7 Parallel combine rules** in the native fixtures for every mode. `0.79` names the training milestone; it does not mean 79% of the [Go engine board](https://github.com/openfluke/welvet#version-scorecard) or full CUDA parity.
 
-| # | Section | Weight | Earned |
-|--:|---------|-------:|-------:|
-| 1 | Foundation — numerical types, storage, device runtime, tiling | 15 | 0 |
-| 2 | Shared Dense MatVec — forward, backward, and packed paths | 15 | 0 |
-| 3 | Transformer stack — MHA, SwiGLU, norms, Softmax, Embedding, composition | 14 | 0 |
-| 4 | CNN / RNN / LSTM | 6 | 0 |
-| 5 | Extended layers — GDN, ConvT, Mamba, KMeans, Parallel, Metacognition | 7 | 0 |
-| 6 | Runtime and architecture — volumetric grid, forward, backward, training, step | 8 | 0 |
-| 7 | Systems — DNA, evolution, tween, TANHI, telemetry | 5 | 0 |
-| 8 | Model and IO — tokenizer, ENTITY, transformer, sampling, HF | 8 | 0 |
-| 9 | Training credit — BP, Tween families, proxy and sparse modes, cameral branches | 8 | 0 |
-| 10 | Fused device paths — packed dots, attention/RoPE, tiled convolution, decoder fusion | 14 | 0 |
-| | **Total** | **100** | **0** |
+| Go board area | OpenCL coverage at `0.79` |
+|---|---|
+| Foundation | GPU device/runtime checks and 34 FormatNone storage dtypes; packed formats and wider driver validation remain open |
+| Dense MatVec | FormatNone forward, backward, and SGD; no packed quant path |
+| Transformer stack | Self-attention, SwiGLU, norms, Softmax, Embedding, and composition; Sparse/Entmax exact-bit forward, MHA variants, and Seqmix tensors remain open |
+| CNN / RNN / LSTM | Forward and training fixtures verified; convolution output rank under some branch controls remains open |
+| Extended layers | GDN, ConvT, Mamba, KMeans, Parallel, and Metacognition covered by the training matrix; GDN is Float32-only |
+| Runtime and architecture | Standalone Stack, Parallel, Grid, and Line/Step/Mesh fixtures; wider topology coverage remains open |
+| Systems | Tween families verified; DNA, evolution, TANHI, and telemetry remain unported |
+| Model and IO | Model-session ABI available; native ENTITY/HF loading, tokenizer, decoder, and sampling remain open |
+| Training credit | All 29 named modes verified in the OpenCL FP64 fixture matrix; FP32 arithmetic and broader branch control/CamSync parity remain open |
+| Fused device paths | Individual OpenCL kernels and some resident weights; no fully GPU-resident graph or fused decoder |
 
 ## Numerical types vs. packed quants
 
@@ -127,6 +140,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ./build/example_opencl_smoke --list
 ctest --test-dir build --output-on-failure
+./build/welvet_dense_fwd --version
 ./build/welvet_dense_fwd --gaps
 ./scripts/test-w2a.sh -v -run '^TestGoVCuda(GDN|GDNTrain)$'
 ```
