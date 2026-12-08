@@ -42,8 +42,21 @@ foreach(kernel IN LISTS kernel_files)
   file(READ "${kernel}" kernel_part)
   string(APPEND kernel_source "\n${kernel_part}\n")
 endforeach()
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_opencl.hpp" CONTENT
-  "#pragma once\ninline constexpr char embedded_opencl[] = R\"welvetcl(\n@kernel_source@)welvetcl\";\n" @ONLY)
+set(_embedded_opencl_hpp "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_opencl.hpp")
+if(MSVC)
+  # MSVC rejects a single >16 KiB raw string; chunk with the small helper script.
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_kernels.cl" "${kernel_source}")
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  execute_process(
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_opencl_kernels.py"
+      "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_kernels.cl"
+      "${_embedded_opencl_hpp}"
+    COMMAND_ERROR_IS_FATAL ANY)
+else()
+  file(CONFIGURE OUTPUT "${_embedded_opencl_hpp}" CONTENT
+    "#pragma once\n#include <string>\n\ninline const std::string& embedded_opencl_source() {\n  static const std::string source = R\"welvetcl(\n@kernel_source@\n)welvetcl\";\n  return source;\n}\n"
+    @ONLY)
+endif()
 
 file(GLOB_RECURSE engine_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 add_library(welvet_opencl_objects OBJECT ${engine_sources})
@@ -74,6 +87,9 @@ welvet_fp_options(welvet_opencl_objects)
 if(WELVET_BUILD_SHARED)
   add_library(welvet_opencl SHARED)
   target_compile_definitions(welvet_opencl INTERFACE WELVET_BUILD_SHARED)
+  if(WIN32)
+    set_target_properties(welvet_opencl PROPERTIES PREFIX "lib" OUTPUT_NAME "welvet_opencl")
+  endif()
 else()
   add_library(welvet_opencl STATIC)
 endif()

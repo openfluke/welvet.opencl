@@ -114,7 +114,8 @@ Status Runtime::initialize() {
   if (err != CL_SUCCESS) return opencl_status(err, "clCreateContext");
   commands = cl.clCreateCommandQueue(context, gpu.device, 0, &err);
   if (err != CL_SUCCESS) return opencl_status(err, "clCreateCommandQueue");
-  const char* source = embedded_opencl;
+  const std::string& embedded = embedded_opencl_source();
+  const char* source = embedded.c_str();
   kernels = cl.clCreateProgramWithSource(context, 1, &source, nullptr, &err);
   if (err != CL_SUCCESS) return opencl_status(err, "clCreateProgramWithSource");
   const char* options = fp64 ? "-cl-std=CL1.2 -DWELVET_FP64=1"

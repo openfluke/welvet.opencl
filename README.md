@@ -163,6 +163,12 @@ The [Go engine](https://github.com/openfluke/welvet) provides explicit `nativeop
 bash scripts/build_native.sh all --install-go
 ```
 
+**Windows arm64** (Snapdragon X / llvm-mingw Clang, same pattern as [welvet.qnn](https://github.com/openfluke/welvet.qnn)) installs `libwelvet_opencl.dll` into the sibling Go checkout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_windows_arm64.ps1 -InstallGo
+```
+
 Android builds use the NDK and default to API 28. A compiled library is not proof of GPU functionality on an Android device: the vendor's OpenCL driver must be visible to the app or shell process.
 
 ## Release
